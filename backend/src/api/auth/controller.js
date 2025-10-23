@@ -34,18 +34,23 @@ const registerUser = async (req, res) => {
       password,
     });
 
-    if (user) {
-      res.status(201).json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        token: generateToken(user._id),
-      });
-    } else {
-      res.status(400).json({ message: 'Invalid user data' });
-    }
+    // If User.create() succeeds, it returns the user.
+    // If it fails, it throws an error, which is caught by the catch block.
+    // Therefore, the 'else' block was unreachable and has been removed.
+    res.status(201).json({
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      token: generateToken(user._id),
+    });
+
   } catch (error) {
     console.error(error);
+    // Check for Mongoose validation error
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: error.message });
+    }
+    // General server error
     res.status(500).json({ message: 'Server error during registration' });
   }
 };
@@ -64,6 +69,8 @@ const loginUser = async (req, res) => {
 
     // Check for user
     const user = await User.findOne({ email });
+
+    // Check user and compare password
     if (user && (await user.comparePassword(password))) {
       res.json({
         _id: user._id,
@@ -73,6 +80,7 @@ const loginUser = async (req, res) => {
         token: generateToken(user._id),
       });
     } else {
+      // Invalid credentials
       res.status(401).json({ message: 'Invalid email or password' });
     }
   } catch (error) {

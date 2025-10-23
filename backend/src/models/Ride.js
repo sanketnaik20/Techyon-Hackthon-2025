@@ -71,6 +71,27 @@ const rideSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
   }],
+  currentLocation: {
+    type: {
+      type: String,
+      enum: ['Point'],
+    },
+    coordinates: {
+      type: [Number], // [longitude, latitude]
+    },
+  },
+  heading: {
+    type: Number, // Direction in degrees
+    default: null,
+  },
+  speed: {
+    type: Number, // Speed in km/h
+    default: null,
+  },
+  lastUpdated: {
+    type: Date,
+    default: null,
+  },
 }, {
   timestamps: true,
 });
@@ -81,5 +102,11 @@ rideSchema.index({ destination: '2dsphere' });
 
 // Index for departure time
 rideSchema.index({ departureTime: 1 });
+
+// Index for current location (for tracking)
+rideSchema.index({ currentLocation: '2dsphere' });
+
+// Index for last updated time
+rideSchema.index({ lastUpdated: 1 });
 
 module.exports = mongoose.model('Ride', rideSchema);

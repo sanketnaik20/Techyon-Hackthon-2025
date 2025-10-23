@@ -5,6 +5,12 @@ const cors = require('cors');
 const authRoutes = require('./src/api/auth/routes');
 const userRoutes = require('./src/api/users/routes');
 const rideRoutes = require('./src/api/rides/routes');
+const vehicleRoutes = require('./src/api/vehicles/routes');
+const bookingRoutes = require('./src/api/bookings/routes');
+const matchingRoutes = require('./src/api/matching/routes');
+const trustRoutes = require('./src/api/trust/routes');
+const trackingRoutes = require('./src/api/tracking/routes');
+const walletRoutes = require('./src/api/wallet/routes');
 
 const app = express();
 
@@ -16,6 +22,12 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/rides', rideRoutes);
+app.use('/api/vehicles', vehicleRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/matching', matchingRoutes);
+app.use('/api/trust', trustRoutes);
+app.use('/api/tracking', trackingRoutes);
+app.use('/api/wallet', walletRoutes);
 
 // Health check endpoint
 app.get('/', (req, res) => {

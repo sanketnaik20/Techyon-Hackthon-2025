@@ -31,6 +31,10 @@ const bookingSchema = new mongoose.Schema({
     enum: ['pending', 'confirmed', 'cancelled', 'completed'],
     default: 'pending',
   },
+  paymentMethod: {
+    type: String, // 'wallet', 'card', 'upi', etc.
+    default: 'wallet'
+  },
   paymentStatus: {
     type: String,
     enum: ['pending', 'paid', 'failed', 'refunded'],
@@ -38,6 +42,14 @@ const bookingSchema = new mongoose.Schema({
   },
   paymentId: {
     type: String,
+    default: null,
+  },
+  checkInTime: {
+    type: Date,
+    default: null,
+  },
+  checkOutTime: {
+    type: Date,
     default: null,
   },
 }, {
