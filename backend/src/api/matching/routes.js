@@ -1,19 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../../middleware/auth');
-const {
-  findOptimalMatches,
-  calculateEnvironmentalImpact,
-  getUserImpactStats,
-  getSystemImpactStats
+const { 
+  findMatchingRides, 
+  getPersonalizedRecommendations, 
+  optimizeRoute 
 } = require('./controller');
 
 // Route optimization and matching endpoints
-router.post('/optimize', protect, findOptimalMatches);
-
-// Environmental impact calculation endpoints
-router.post('/environmental-impact', protect, calculateEnvironmentalImpact);
-router.get('/my-impact', protect, getUserImpactStats);
-router.get('/system-impact', protect, getSystemImpactStats);
+router.get('/rides', protect, findMatchingRides);
+router.get('/recommendations', protect, getPersonalizedRecommendations);
+router.post('/optimize-route', protect, optimizeRoute);
 
 module.exports = router;

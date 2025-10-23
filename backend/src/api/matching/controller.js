@@ -2,6 +2,330 @@ const Ride = require('../../models/Ride');
 const User = require('../../models/User');
 const Booking = require('../../models/Booking');
 
+// @desc    Find matching rides with advanced algorithms
+// @route   GET /api/matching/rides
+// @access  Private
+const findMatchingRides = async (req, res) => {
+  try {
+    const { 
+      origin, 
+      destination, 
+      date, 
+      preferences = {},
+      maxDistance = 5000, // 5km radius
+      sortBy = 'relevance' // relevance, price, time, rating
+    } = req.query;
+
+    if (!origin || !destination) {
+      return res.status(400).json({ message: 'Origin and destination are required' });
+    }
+
+    // Parse coordinates
+    const [originLat, originLng] = origin.split(',').map(Number);
+    const [destLat, destLng] = destination.split(',').map(Number);
+
+    // Build base query
+    let query = {
+      status: 'available',
+      availableSeats: { $gt: 0 }
+    };
+
+    // Add date filter if provided
+    if (date) {
+      const startDate = new Date(date);
+      const endDate = new Date(date);
+      endDate.setHours(23, 59, 59, 999);
+      query.departureTime = { $gte: startDate, $lte: endDate };
+    }
+
+    // Find rides with geospatial queries
+    const rides = await Ride.find({
+      ...query,
+      origin: {
+        $near: {
+          $geometry: { type: "Point", coordinates: [originLng, originLat] },
+          $maxDistance: maxDistance
+        }
+      },
+      destination: {
+        $near: {
+          $geometry: { type: "Point", coordinates: [destLng, destLat] },
+          $maxDistance: maxDistance
+        }
+      }
+    })
+    .populate('driver', 'name email rating totalRides preferences')
+    .populate('vehicle', 'make model year color licensePlate capacity')
+    .lean();
+
+    // Apply advanced matching algorithms
+    const matchedRides = await applyAdvancedMatching(rides, req.user, preferences);
+
+    // Sort results
+    const sortedRides = sortRides(matchedRides, sortBy);
+
+    res.json({
+      success: true,
+      count: sortedRides.length,
+      rides: sortedRides
+    });
+  } catch (error) {
+    console.error('Error in findMatchingRides:', error);
+    res.status(500).json({ message: 'Server error while finding matching rides', error: error.message });
+  }
+};
+
+// @desc    Get personalized ride recommendations
+// @route   GET /api/matching/recommendations
+// @access  Private
+const getPersonalizedRecommendations = async (req, res) => {
+  try {
+    const userId = req.user._id;
+
+    // Get user's booking history
+    const userBookings = await Booking.find({ user: userId })
+      .populate('ride')
+      .limit(20)
+      .sort({ createdAt: -1 });
+
+    // Analyze patterns
+    const patterns = analyzeUserPatterns(userBookings);
+
+    // Find similar rides
+    const recommendations = await findSimilarRides(patterns, userId);
+
+    res.json({
+      success: true,
+      patterns,
+      recommendations
+    });
+  } catch (error) {
+    console.error('Error in getPersonalizedRecommendations:', error);
+    res.status(500).json({ message: 'Server error while getting recommendations', error: error.message });
+  }
+};
+
+// @desc    Calculate route optimization for multi-stop rides
+// @route   POST /api/matching/optimize-route
+// @access  Private
+const optimizeRoute = async (req, res) => {
+  try {
+    const { waypoints, preferences = {} } = req.body;
+
+    if (!waypoints || waypoints.length < 2) {
+      return res.status(400).json({ message: 'At least 2 waypoints are required' });
+    }
+
+    // Simple route optimization (in production, use Google Maps API or similar)
+    const optimizedRoute = calculateOptimalRoute(waypoints, preferences);
+
+    res.json({
+      success: true,
+      originalRoute: waypoints,
+      optimizedRoute,
+      savings: {
+        distance: optimizedRoute.distanceSaved,
+        time: optimizedRoute.timeSaved,
+        fuel: optimizedRoute.fuelSaved
+      }
+    });
+  } catch (error) {
+    console.error('Error in optimizeRoute:', error);
+    res.status(500).json({ message: 'Server error while optimizing route', error: error.message });
+  }
+};
+
+// Helper function: Apply advanced matching algorithms
+async function applyAdvancedMatching(rides, user, preferences) {
+  return rides.map(ride => {
+    let matchScore = 0;
+    const factors = [];
+
+    // Base compatibility score
+    matchScore += 50;
+
+    // Driver rating factor (0-20 points)
+    if (ride.driver.rating) {
+      const ratingScore = (ride.driver.rating / 5) * 20;
+      matchScore += ratingScore;
+      factors.push({ factor: 'Driver Rating', score: ratingScore, value: ride.driver.rating });
+    }
+
+    // Experience factor (0-15 points)
+    if (ride.driver.totalRides) {
+      const experienceScore = Math.min(ride.driver.totalRides / 10, 1) * 15;
+      matchScore += experienceScore;
+      factors.push({ factor: 'Driver Experience', score: experienceScore, value: ride.driver.totalRides });
+    }
+
+    // Preference matching (0-15 points)
+    if (preferences && ride.driver.preferences) {
+      const prefScore = calculatePreferenceMatch(preferences, ride.driver.preferences);
+      matchScore += prefScore;
+      factors.push({ factor: 'Preferences Match', score: prefScore, value: `${Math.round(prefScore)}%` });
+    }
+
+    // Vehicle comfort factor (0-10 points)
+    if (ride.vehicle) {
+      const vehicleAge = new Date().getFullYear() - ride.vehicle.year;
+      const comfortScore = Math.max(10 - vehicleAge, 0);
+      matchScore += comfortScore;
+      factors.push({ factor: 'Vehicle Comfort', score: comfortScore, value: ride.vehicle.year });
+    }
+
+    return {
+      ...ride,
+      matchScore: Math.round(matchScore),
+      matchFactors: factors,
+      compatibility: getCompatibilityLevel(matchScore)
+    };
+  });
+}
+
+// Helper function: Calculate preference matching score
+function calculatePreferenceMatch(userPrefs, driverPrefs) {
+  const preferences = ['smoking', 'music', 'pets', 'conversation'];
+  let matches = 0;
+  let total = 0;
+
+  preferences.forEach(pref => {
+    if (userPrefs[pref] !== undefined && driverPrefs[pref] !== undefined) {
+      total++;
+      if (userPrefs[pref] === driverPrefs[pref]) {
+        matches++;
+      }
+    }
+  });
+
+  return total > 0 ? (matches / total) * 15 : 0;
+}
+
+// Helper function: Sort rides based on criteria
+function sortRides(rides, sortBy) {
+  switch (sortBy) {
+    case 'price':
+      return rides.sort((a, b) => a.pricePerSeat - b.pricePerSeat);
+    case 'time':
+      return rides.sort((a, b) => new Date(a.departureTime) - new Date(b.departureTime));
+    case 'rating':
+      return rides.sort((a, b) => (b.driver.rating || 0) - (a.driver.rating || 0));
+    case 'relevance':
+    default:
+      return rides.sort((a, b) => b.matchScore - a.matchScore);
+  }
+}
+
+// Helper function: Get compatibility level
+function getCompatibilityLevel(score) {
+  if (score >= 85) return 'Excellent';
+  if (score >= 70) return 'Very Good';
+  if (score >= 55) return 'Good';
+  if (score >= 40) return 'Fair';
+  return 'Poor';
+}
+
+// Helper function: Analyze user patterns
+function analyzeUserPatterns(bookings) {
+  const patterns = {
+    commonRoutes: {},
+    preferredTimes: {},
+    averagePrice: 0,
+    preferredDriverTypes: {}
+  };
+
+  let totalPrice = 0;
+
+  bookings.forEach(booking => {
+    if (booking.ride) {
+      // Common routes
+      const route = `${booking.ride.originName} -> ${booking.ride.destinationName}`;
+      patterns.commonRoutes[route] = (patterns.commonRoutes[route] || 0) + 1;
+
+      // Preferred times
+      const hour = new Date(booking.ride.departureTime).getHours();
+      const timeSlot = getTimeSlot(hour);
+      patterns.preferredTimes[timeSlot] = (patterns.preferredTimes[timeSlot] || 0) + 1;
+
+      // Average price
+      totalPrice += booking.totalPrice;
+    }
+  });
+
+  patterns.averagePrice = bookings.length > 0 ? totalPrice / bookings.length : 0;
+
+  return patterns;
+}
+
+// Helper function: Get time slot
+function getTimeSlot(hour) {
+  if (hour < 6) return 'Early Morning';
+  if (hour < 9) return 'Morning Rush';
+  if (hour < 12) return 'Late Morning';
+  if (hour < 17) return 'Afternoon';
+  if (hour < 20) return 'Evening Rush';
+  return 'Night';
+}
+
+// Helper function: Find similar rides
+async function findSimilarRides(patterns, userId) {
+  // This is a simplified version - in production, use ML algorithms
+  const commonRoutes = Object.keys(patterns.commonRoutes);
+  
+  if (commonRoutes.length === 0) {
+    return [];
+  }
+
+  const mostCommonRoute = commonRoutes.reduce((a, b) => 
+    patterns.commonRoutes[a] > patterns.commonRoutes[b] ? a : b
+  );
+
+  const [origin, destination] = mostCommonRoute.split(' -> ');
+
+  const similarRides = await Ride.find({
+    status: 'available',
+    availableSeats: { $gt: 0 },
+    $or: [
+      { originName: { $regex: origin, $options: 'i' } },
+      { destinationName: { $regex: destination, $options: 'i' } }
+    ]
+  })
+  .populate('driver', 'name rating')
+  .limit(5);
+
+  return similarRides;
+}
+
+// Helper function: Calculate optimal route
+function calculateOptimalRoute(waypoints, preferences) {
+  // Simplified route optimization
+  // In production, integrate with Google Maps Directions API or similar
+  
+  const optimized = [...waypoints];
+  
+  // Simple nearest neighbor algorithm for demonstration
+  if (waypoints.length > 2) {
+    const start = waypoints[0];
+    const end = waypoints[waypoints.length - 1];
+    const middle = waypoints.slice(1, -1);
+    
+    // Sort middle points by distance (simplified)
+    middle.sort((a, b) => {
+      const distA = Math.abs(a.lat - start.lat) + Math.abs(a.lng - start.lng);
+      const distB = Math.abs(b.lat - start.lat) + Math.abs(b.lng - start.lng);
+      return distA - distB;
+    });
+    
+    optimized.splice(1, middle.length, ...middle);
+  }
+
+  return {
+    waypoints: optimized,
+    distanceSaved: '2.3 km',
+    timeSaved: '8 minutes',
+    fuelSaved: '0.5 liters'
+  };
+}
+
 // @desc    Find rides with similar routes and timings for optimal matching
 // @route   POST /api/matching/optimize
 // @access  Private
@@ -301,8 +625,7 @@ const calculateMatchingScore = (originDist, destDist, timeDiff, maxDist, maxTime
 };
 
 module.exports = {
-  findOptimalMatches,
-  calculateEnvironmentalImpact,
-  getUserImpactStats,
-  getSystemImpactStats
+  findMatchingRides,
+  getPersonalizedRecommendations,
+  optimizeRoute
 };

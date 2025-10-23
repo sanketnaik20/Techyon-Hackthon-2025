@@ -25,10 +25,32 @@ const createRide = async (req, res) => {
       return res.status(403).json({ message: 'Only drivers can create rides' });
     }
 
-    // Verify that the vehicle exists and belongs to the user
-    const vehicle = await Vehicle.findOne({ _id: vehicleId, owner: req.user._id });
-    if (!vehicle) {
-      return res.status(400).json({ message: 'Invalid vehicle or not owned by user' });
+    let vehicle;
+    
+    // If no vehicleId provided or invalid, try to get user's first vehicle or create a default one
+    if (!vehicleId || vehicleId === 'default-vehicle-id') {
+      // Try to find user's first vehicle
+      vehicle = await Vehicle.findOne({ owner: req.user._id });
+      
+      // If no vehicle exists, create a default one
+      if (!vehicle) {
+        vehicle = await Vehicle.create({
+          owner: req.user._id,
+          make: 'Default',
+          model: 'Car',
+          year: new Date().getFullYear(),
+          color: 'Black',
+          licensePlate: 'TEMP-' + Math.random().toString(36).substr(2, 6).toUpperCase(),
+          capacity: 4,
+          isVerified: false
+        });
+      }
+    } else {
+      // Verify that the vehicle exists and belongs to the user
+      vehicle = await Vehicle.findOne({ _id: vehicleId, owner: req.user._id });
+      if (!vehicle) {
+        return res.status(400).json({ message: 'Invalid vehicle or not owned by user' });
+      }
     }
 
     // Validate the number of available seats against vehicle capacity

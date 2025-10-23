@@ -16,12 +16,9 @@ export default function Home() {
   return (
     <main className="min-h-screen w-full overflow-hidden bg-background text-foreground">
       <Navbar />
-      {/* <LoginPage></LoginPage> */}
       <Hero />
-     <Logos />
+      <Logos />
       <Items /> 
-
-
       <Stats />
       <Pricing />
       <FAQ />
